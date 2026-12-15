@@ -241,14 +241,6 @@ jobs:
             "$WORKSPACE/openwrt" \
             "$GITHUB_WORKSPACE/firmware/seed-ac2"
 
-      - name: 上传固件 Artifacts
-        uses: actions/upload-artifact@v4.6.2
-        with:
-          name: ImmortalWrt-SEED-AC2-${{ github.run_number }}
-          path: firmware/seed-ac2/
-          if-no-files-found: error
-          retention-days: 30
-
       - name: 生成 Release 元信息
         id: tag
         if: ${{ inputs.publish_release != false }}
@@ -293,3 +285,13 @@ jobs:
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/seed-ac2/*
+
+      - name: 上传固件 Artifacts（仅未发布 Release 时兜底）
+        if: ${{ inputs.publish_release == false }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: ImmortalWrt-SEED-AC2-${{ github.run_number }}
+          path: firmware/seed-ac2/
+          if-no-files-found: error
+          retention-days: 7

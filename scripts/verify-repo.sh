@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# [INPUT]: 扫描 25.12-seed-ac2 分支 configs/、scripts/、files/、.github/workflows/、CLAUDE.md 及关联的 openwrt-common
-# [OUTPUT]: 联动执行 openwrt-common 门禁 + 本分支语法、YAML、锁版、SEED AC2 配置与 GEB 同构校验
-# [POS]: 25.12-seed-ac2 分支的本地与 CI 统一门禁入口
+# [INPUT]: 扫描 openwrt-ac2-25 独立仓 boards/、configs/、scripts/、files/、.github/workflows/、CLAUDE.md 及关联的 openwrt-common
+# [OUTPUT]: 联动执行 openwrt-common 门禁 + 本仓语法、YAML、锁版、官方上游脱厂板级注入、SEED AC2 配置与 GEB 同构校验
+# [POS]: openwrt-ac2-25 独立仓的本地与 CI 统一门禁入口
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 set -euo pipefail
@@ -76,6 +76,14 @@ if grep -rn --exclude=verify-repo.sh 'raw.githubusercontent.com/chenmozhijin/tur
   echo "ERROR: 禁止使用浮动 luci 分支拉取 add_turboacc.sh" >&2
   exit 1
 fi
+if [ "${IMMORTALWRT_REPO:-}" != "https://github.com/immortalwrt/immortalwrt" ]; then
+  echo "ERROR: IMMORTALWRT_REPO 必须锁定官方上游 https://github.com/immortalwrt/immortalwrt，当前值: ${IMMORTALWRT_REPO:-}" >&2
+  exit 1
+fi
+if [ ! -f boards/mt7981b-beeconmini-seed-ac2.dts ]; then
+  echo "ERROR: 缺少 AC2 板级设备树 boards/mt7981b-beeconmini-seed-ac2.dts" >&2
+  exit 1
+fi
 echo "✓ 锁版门禁通过"
 
 echo "=== [4/5] SEED AC2 设备配置、硬件三件套替换 bmgsw 与加速默认态校验 ==="
@@ -108,6 +116,10 @@ grep -qF -- '--enable-ac2-rtlgsw' scripts/integrate-packages.sh || {
   echo "ERROR: scripts/integrate-packages.sh 未开启 MaoFan --enable-ac2-rtlgsw 补丁" >&2
   exit 1
 }
+grep -qF 'inject-ac2-board.py' scripts/apply-defaults.sh || {
+  echo "ERROR: scripts/apply-defaults.sh 未调用 inject-ac2-board.py" >&2
+  exit 1
+}
 grep -qF 'patch-ac2-dts.py' scripts/apply-defaults.sh || {
   echo "ERROR: scripts/apply-defaults.sh 未调用 patch-ac2-dts.py" >&2
   exit 1
@@ -136,11 +148,11 @@ from pathlib import Path
 root = Path(".")
 assert (root / "CLAUDE.md").is_file(), "缺少根目录 L1 CLAUDE.md"
 l1_text = (root / "CLAUDE.md").read_text(encoding="utf-8")
-for top_dir in (".github", "configs", "files", "scripts"):
+for top_dir in (".github", "boards", "configs", "files", "scripts"):
     assert f"{top_dir}/" in l1_text, f"根目录 CLAUDE.md 未收录模块 {top_dir}/"
     assert (root / top_dir / "CLAUDE.md").is_file(), f"缺少 L2 文档: {top_dir}/CLAUDE.md"
 
-l2_dirs = [root / ".github", root / "configs", root / "files", root / "scripts"]
+l2_dirs = [root / ".github", root / "boards", root / "configs", root / "files", root / "scripts"]
 for d in l2_dirs:
     l2_text = (d / "CLAUDE.md").read_text(encoding="utf-8")
     for child in sorted(d.iterdir()):

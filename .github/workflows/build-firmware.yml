@@ -141,7 +141,7 @@ jobs:
           sudo mkdir -p "$WORKSPACE"
           sudo chown "$USER:$GROUPS" "$WORKSPACE"
 
-      - name: 克隆 ImmortalWrt 25.12.1 锁定基线
+      - name: 克隆官方 ImmortalWrt 25.12.2 锁定基线
         working-directory: ${{ env.WORKSPACE }}
         run: |
           source "$GITHUB_WORKSPACE/scripts/versions.env"
@@ -183,7 +183,7 @@ jobs:
       - name: 更新 feeds 并应用公共补丁
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 DTS 与 Filogic Vermagic
+      - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 上游板级定义与 Filogic Vermagic
         env:
           ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
           OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
@@ -283,13 +283,13 @@ jobs:
           name: "25.12 BeeconMini SEED AC2 [${{ steps.tag.outputs.variant }}] (${{ steps.tag.outputs.release_date }})"
           fail_on_unmatched_files: true
           body: |
-            ## ImmortalWrt 25.12.1 (APK / Linux 6.12.94) + 硬件三件套 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + TurboACC (BeeconMini SEED AC2)
+            ## 官方 ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + 硬件三件套 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + TurboACC (BeeconMini SEED AC2)
             - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
-            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
-            - **硬件管理三件套**: `meotao/beeconmini-ac2-packages@${{ steps.tag.outputs.beeconmini_ref }}`（全量替换 `bmgsw`：6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 原生 LuCI 6 整合视图 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`）
+            - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`) + 静态注入 SEED AC2 4 处板级定义 | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
+            - **硬件管理三件套**: `meotao/beeconmini-ac2-packages@${{ steps.tag.outputs.beeconmini_ref }}`（全量替换 `bmgsw`：6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 原生 LuCI 视图含网络诊断 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`）
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（含 SEED AC2 9 口物理网口实时面板、性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
             - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash
-            - **加速**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
+            - **加速与调优**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）+ `openwrt-common` 4MB UDP/QUIC 缓冲与 `router-conntrack` 下限保底 `16384/65536`
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/seed-ac2/*

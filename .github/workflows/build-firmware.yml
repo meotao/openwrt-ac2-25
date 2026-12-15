@@ -242,7 +242,7 @@ jobs:
         run: |
           if [ -d /cache/ccache ]; then
             grep -q '^CONFIG_CCACHE=y$' .config || echo 'CONFIG_CCACHE=y' >> .config
-            make olddefconfig >/dev/null
+            make defconfig >/dev/null
             ccache -M 20G >/dev/null 2>&1 || true
           fi
           MAKE_EXTRA=()

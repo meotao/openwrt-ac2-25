@@ -1,0 +1,15 @@
+module: scripts/
+level: L2
+parent: ../CLAUDE.md
+members:
+  versions.env: SEED AC2 25.12 锁版锚点（COMMON_REF / BEECONMINI_PKGS_REF / ImmortalWrt 25.12.1 / TurboACC 6.12 / Filogic Vermagic）
+  common-lib.sh: 公共仓路径解析辅助函数（COMMON_LOCAL_DIR -> common/ -> ../openwrt-common）
+  integrate-packages.sh: 集成锁定版 beeconmini-ac2-packages 三件套，并委托 openwrt-common 集成 MaoFan（--enable-ac2-rtlgsw）与可选 OpenSurge
+  integrate-turboacc.sh: 集成锁定提交版 TurboACC 6.12、精简中文菜单名为 Turbo ACC 并清理冲突 fullconenat 包
+  patch-ac2-dts.py: 在 mt7981b-beeconmini-seed-ac2.dts /aliases 幂等注入 i2c0 = "/i2c_rtl8238b"
+  patch-feeds.sh: 执行 feeds update、调用 openwrt-common 公共 feeds 补丁并执行 feeds install
+  apply-defaults.sh: 调用 openwrt-common 公共默认态注入、安装 94-accel-defaults、修补 AC2 DTS 并锁定 Filogic Vermagic
+  assemble-config.sh: 合成 platform + common-apps (+ private-opensurge) + device (+ sfe) 配置并执行 SEED AC2 正/反向门禁断言
+  collect-artifacts.sh: 收集并校验 SEED AC2 sysupgrade.bin 产物与元数据
+  verify-repo.sh: 联动 openwrt-common 门禁并校验本仓语法、YAML、锁版、硬件三件套替换 bmgsw 配置与 GEB 同构
+protocol: [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

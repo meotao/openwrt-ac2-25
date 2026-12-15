@@ -1,0 +1,13 @@
+# OpenWrt 固件构建产物与临时缓存
+/common/
+/firmware/
+/build/
+/dl/
+/tmp/
+*.log
+*.rej
+*.orig
+.DS_Store
+._*
+__pycache__/
+*.py[cod]

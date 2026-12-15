@@ -1,0 +1,295 @@
+name: Build SEED AC2 OpenWrt 25.12 Firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      enable_opensurge:
+        description: '集成自研 OpenSurge 透明代理（勾选=集成 OpenSurge+Geodata；不勾选=纯净公共版仅保留 OpenClash）'
+        required: false
+        default: true
+        type: boolean
+      ads_rule_preset:
+        description: 'OpenSurge 去广告规则（custom=自有隐私保护含PCDN+去广告；builtin=内置 Cats-Team/AdRules；未集成 OpenSurge 时自动忽略）'
+        required: false
+        default: 'custom'
+        type: choice
+        options:
+          - 'custom'
+          - 'builtin'
+      upnp_policy:
+        description: 'UPnP 策略（static_140_149=仅放行 .140-.149 静态段；default_safe=全网段放行高端口+禁PCDN端口；disabled=默认关闭 UPnP）'
+        required: false
+        default: 'static_140_149'
+        type: choice
+        options:
+          - 'static_140_149'
+          - 'default_safe'
+          - 'disabled'
+      enable_sfe:
+        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenSurge 共存默认关闭)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      publish_release:
+        description: '编译成功后自动发布 GitHub Release'
+        required: false
+        default: true
+        type: boolean
+      enable_ssh:
+        description: '启用编译前 SSH 调试 (tmate)'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  TZ: Asia/Shanghai
+  WORKSPACE: /workdir
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: SEED AC2 仓库与公共仓门禁校验
+    runs-on: ubuntu-22.04
+    steps:
+      - name: 检出本分支
+        uses: actions/checkout@v4.2.2
+
+      - name: 读取公共仓锁版 Commit
+        id: common_meta
+        run: |
+          source scripts/versions.env
+          echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: 检出公共组件仓 (openwrt-common)
+        uses: actions/checkout@v4.2.2
+        with:
+          repository: meotao/openwrt-common
+          ref: ${{ steps.common_meta.outputs.ref }}
+          ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          path: common
+
+      - name: 执行仓库门禁脚本
+        run: bash scripts/verify-repo.sh
+
+  build:
+    name: 编译 BeeconMini SEED AC2 (25.12)
+    needs: verify
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: 释放磁盘空间（保留 swap 与 tool-cache）
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: 检出本分支
+        uses: actions/checkout@v4.2.2
+
+      - name: 读取公共仓锁版 Commit
+        id: common_meta
+        run: |
+          source scripts/versions.env
+          echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: 检出公共组件仓 (openwrt-common)
+        uses: actions/checkout@v4.2.2
+        with:
+          repository: meotao/openwrt-common
+          ref: ${{ steps.common_meta.outputs.ref }}
+          ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          path: common
+
+      - name: 安装 Ubuntu 编译依赖
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext gcc-multilib g++-multilib git gnutls-dev \
+            gperf haveged help2man intltool jq lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
+            patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools python3-distutils python3-setuptools \
+            qemu-utils re2c rsync scons squashfs-tools subversion \
+            swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd \
+            perl-modules-5.34
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p "$WORKSPACE"
+          sudo chown "$USER:$GROUPS" "$WORKSPACE"
+
+      - name: 克隆 ImmortalWrt 25.12.1 锁定基线
+        working-directory: ${{ env.WORKSPACE }}
+        run: |
+          source "$GITHUB_WORKSPACE/scripts/versions.env"
+          git clone --branch "$IMMORTALWRT_BRANCH" "$IMMORTALWRT_REPO" openwrt
+          cd openwrt
+          git checkout "$IMMORTALWRT_COMMIT"
+
+      - name: 整合 Linux 6.12 锁定版 TurboACC
+        run: |
+          bash scripts/integrate-turboacc.sh \
+            "$WORKSPACE/openwrt" \
+            "${{ github.event.inputs.enable_sfe || 'false' }}"
+
+      - name: 整合独立仓 AC2 硬件三件套与公共包/可选 OpenSurge (opensurge=${{ inputs.enable_opensurge }}, ads=${{ inputs.ads_rule_preset || 'custom' }})
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
+          BEECONMINI_DEPLOY_KEY: ${{ secrets.BEECONMINI_DEPLOY_KEY }}
+          BEECONMINI_REPO_TOKEN: ${{ secrets.BEECONMINI_REPO_TOKEN }}
+          OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
+          OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
+        run: |
+          bash scripts/integrate-packages.sh "$WORKSPACE/openwrt"
+
+      - name: 读取 OpenSurge 锁定 Go 版本（仅启用 OpenSurge）
+        id: go_meta
+        if: ${{ inputs.enable_opensurge }}
+        run: |
+          jq -er '"version=" + (.baseline_go_version | ltrimstr("go"))' \
+            "$WORKSPACE/opensurge-router/inputs/sources.json" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 OpenSurge 匹配 Go 工具链（仅启用 OpenSurge）
+        if: ${{ inputs.enable_opensurge }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.go_meta.outputs.version }}
+          cache: false
+
+      - name: 更新 feeds 并应用公共补丁
+        run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
+
+      - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 DTS 与 Filogic Vermagic
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
+          UPNP_POLICY: ${{ inputs.upnp_policy || 'static_140_149' }}
+          UPNP_ALLOW_HOSTS: ${{ vars.UPNP_ALLOW_HOSTS }}
+          ROOT_SSH_PUBKEY: ${{ secrets.ROOT_SSH_PUBKEY }}
+        run: bash scripts/apply-defaults.sh "$WORKSPACE/openwrt"
+
+      - name: 合成 SEED AC2 配置并执行硬门禁断言
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+        run: |
+          bash scripts/assemble-config.sh \
+            "$WORKSPACE/openwrt" \
+            "${{ github.event.inputs.enable_sfe || 'false' }}" \
+            "${{ inputs.enable_opensurge }}"
+
+      - name: SSH 调试 (可选)
+        uses: P3TERX/ssh2actions@v1.0.0
+        if: ${{ inputs.enable_ssh }}
+
+      - name: 下载源码包
+        working-directory: ${{ env.WORKSPACE }}/openwrt
+        run: |
+          make download -j16
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: 编译固件
+        working-directory: ${{ env.WORKSPACE }}/openwrt
+        env:
+          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+        run: |
+          MAKE_EXTRA=()
+          if [ "${ENABLE_OPENSURGE}" = "true" ]; then
+            OPENSURGE_GO_BIN="$(command -v go)"
+            MAKE_EXTRA+=("OPENSURGE_GO=${OPENSURGE_GO_BIN}")
+            echo ">>> 编译 BeeconMini SEED AC2 (opensurge=true) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version)"
+          else
+            echo ">>> 编译 BeeconMini SEED AC2 (opensurge=false) | CPU: $(nproc)"
+          fi
+          if ! make -j"$(nproc)" "${MAKE_EXTRA[@]}"; then
+            set +e
+            make -j1 V=s "${MAKE_EXTRA[@]}" > build.log 2>&1
+            build_status=$?
+            set -e
+            tail -120 build.log
+            find build_dir -type f -name '*.rej' -print -exec cat {} \;
+            exit "$build_status"
+          fi
+
+      - name: 收集并校验固件产物
+        run: |
+          bash scripts/collect-artifacts.sh \
+            "$WORKSPACE/openwrt" \
+            "$GITHUB_WORKSPACE/firmware/seed-ac2"
+
+      - name: 上传固件 Artifacts
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: ImmortalWrt-SEED-AC2-${{ github.run_number }}
+          path: firmware/seed-ac2/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 生成 Release 元信息
+        id: tag
+        if: ${{ inputs.publish_release != false }}
+        run: |
+          source common/versions-common.env
+          source scripts/versions.env
+          OS_FLAG="${{ inputs.enable_opensurge }}"
+          ADS_PRESET="${{ inputs.ads_rule_preset || 'custom' }}"
+          UPNP_MODE="${{ inputs.upnp_policy || 'static_140_149' }}"
+          VARIANT="$( [ "${OS_FLAG}" = "true" ] && echo "opensurge" || echo "public" )"
+          echo "enable_opensurge=${OS_FLAG}" >> "$GITHUB_OUTPUT"
+          echo "ads_preset=${ADS_PRESET}" >> "$GITHUB_OUTPUT"
+          echo "upnp_policy=${UPNP_MODE}" >> "$GITHUB_OUTPUT"
+          echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=25.12-AC2-${VARIANT}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "release_date=$(date +'%Y-%m-%d %H:%M')" >> "$GITHUB_OUTPUT"
+          echo "immortalwrt_commit=${IMMORTALWRT_COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+          echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "beeconmini_ref=${BEECONMINI_PKGS_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
+          echo "opensurge_ref=${OPENSURGE_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2.3.2
+        if: ${{ inputs.publish_release != false }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: "25.12 BeeconMini SEED AC2 [${{ steps.tag.outputs.variant }}] (${{ steps.tag.outputs.release_date }})"
+          fail_on_unmatched_files: true
+          body: |
+            ## ImmortalWrt 25.12.1 (APK / Linux 6.12.94) + 硬件三件套 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + TurboACC (BeeconMini SEED AC2)
+            - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
+            - **源码**: BeeconMini/immortalwrt `25.12.1` (`${{ steps.tag.outputs.immortalwrt_commit }}`) | 内核 6.12.94 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
+            - **硬件管理三件套**: `meotao/beeconmini-ac2-packages@${{ steps.tag.outputs.beeconmini_ref }}`（全量替换 `bmgsw`：6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 原生 LuCI 6 整合视图 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`）
+            - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（含 SEED AC2 9 口物理网口实时面板、性能缓存、u32 回绕清洗、6s–10s 轮询与全链路屏蔽在线更新）
+            - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash
+            - **加速**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）
+            - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
+            - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          files: firmware/seed-ac2/*

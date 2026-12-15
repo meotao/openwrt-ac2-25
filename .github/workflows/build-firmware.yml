@@ -242,6 +242,8 @@ jobs:
         run: |
           if [ -d /cache/ccache ]; then
             grep -q '^CONFIG_CCACHE=y$' .config || echo 'CONFIG_CCACHE=y' >> .config
+            sed -i '/^CONFIG_CCACHE_DIR=/d' .config
+            echo 'CONFIG_CCACHE_DIR="/cache/ccache"' >> .config
             make defconfig >/dev/null
             ccache -M 20G >/dev/null 2>&1 || true
           fi

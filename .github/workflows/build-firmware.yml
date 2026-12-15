@@ -47,6 +47,14 @@ on:
         required: false
         default: false
         type: boolean
+      build_runner:
+        description: '编译节点（self-hosted=本机 9950X Docker 极速编译；ubuntu-22.04=GitHub 云端编译）'
+        required: false
+        default: 'self-hosted'
+        type: choice
+        options:
+          - 'self-hosted'
+          - 'ubuntu-22.04'
 
 env:
   TZ: Asia/Shanghai
@@ -59,7 +67,7 @@ permissions:
 jobs:
   verify:
     name: SEED AC2 仓库与公共仓门禁校验
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.build_runner || 'self-hosted' }}
     steps:
       - name: 检出本分支
         uses: actions/checkout@v4.2.2
@@ -85,11 +93,12 @@ jobs:
     name: 编译 BeeconMini SEED AC2 (25.12)
     needs: verify
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-22.04
+    runs-on: ${{ inputs.build_runner || 'self-hosted' }}
     timeout-minutes: 360
 
     steps:
-      - name: 释放磁盘空间（保留 swap 与 tool-cache）
+      - name: 释放磁盘空间（仅 GitHub 云端 Runner）
+        if: ${{ (inputs.build_runner || 'self-hosted') == 'ubuntu-22.04' }}
         uses: jlumbroso/free-disk-space@main
         with:
           tool-cache: false
@@ -117,7 +126,8 @@ jobs:
           ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
           path: common
 
-      - name: 安装 Ubuntu 编译依赖
+      - name: 安装 Ubuntu 编译依赖（仅 GitHub 云端 Runner）
+        if: ${{ (inputs.build_runner || 'self-hosted') == 'ubuntu-22.04' }}
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -141,6 +151,13 @@ jobs:
           sudo mkdir -p "$WORKSPACE"
           sudo chown "$USER:$GROUPS" "$WORKSPACE"
 
+      - name: 准备自托管 Runner 工作区与持久缓存
+        if: ${{ (inputs.build_runner || 'self-hosted') == 'self-hosted' }}
+        run: |
+          mkdir -p "$WORKSPACE" /cache/dl /cache/ccache
+          rm -rf "$WORKSPACE/openwrt" "$WORKSPACE/opensurge-router" "$GITHUB_WORKSPACE/firmware"
+          echo "✓ 已清空旧工作树，挂接持久化 /cache/dl ($(du -sh /cache/dl | awk '{print $1}')) 与 /cache/ccache ($(du -sh /cache/ccache | awk '{print $1}'))"
+
       - name: 克隆官方 ImmortalWrt 25.12.2 锁定基线
         working-directory: ${{ env.WORKSPACE }}
         run: |
@@ -148,6 +165,11 @@ jobs:
           git clone --branch "$IMMORTALWRT_BRANCH" "$IMMORTALWRT_REPO" openwrt
           cd openwrt
           git checkout "$IMMORTALWRT_COMMIT"
+          if [ -d /cache/dl ]; then
+            rm -rf dl
+            ln -sfn /cache/dl dl
+            echo "✓ 已软链持久化源码下载池 dl -> /cache/dl"
+          fi
 
       - name: 整合 Linux 6.12 锁定版 TurboACC
         run: |
@@ -209,14 +231,20 @@ jobs:
         working-directory: ${{ env.WORKSPACE }}/openwrt
         run: |
           make download -j16
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
+          find dl/ -type f -size -1024c -exec ls -l {} \;
+          find dl/ -type f -size -1024c -exec rm -f {} \;
 
       - name: 编译固件
         working-directory: ${{ env.WORKSPACE }}/openwrt
         env:
           ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          CCACHE_DIR: /cache/ccache
         run: |
+          if [ -d /cache/ccache ]; then
+            grep -q '^CONFIG_CCACHE=y$' .config || echo 'CONFIG_CCACHE=y' >> .config
+            make olddefconfig >/dev/null
+            ccache -M 20G >/dev/null 2>&1 || true
+          fi
           MAKE_EXTRA=()
           if [ "${ENABLE_OPENSURGE}" = "true" ]; then
             OPENSURGE_GO_BIN="$(command -v go)"

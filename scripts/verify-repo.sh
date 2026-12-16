@@ -418,6 +418,35 @@ grep -qF 'msgstr "Turbo ACC"' scripts/integrate-turboacc.sh || {
   echo "ERROR: scripts/integrate-turboacc.sh 缺少 Turbo ACC 改名补丁" >&2
   exit 1
 }
+grep -qF 'patch-firewall-turboacc-ssot.py' scripts/patch-feeds.sh || {
+  echo "ERROR: scripts/patch-feeds.sh 缺少 TurboACC/Firewall 单一真相源补丁调用" >&2
+  exit 1
+}
+grep -qF 'turboacc/hw-flow-tproxy-warn' scripts/integrate-turboacc.sh || {
+  echo "ERROR: scripts/integrate-turboacc.sh 缺少 hw_flow 与 TPROXY 冲突警示" >&2
+  exit 1
+}
+python3 -B - <<'PY'
+import importlib.util, subprocess, sys, tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("fw_ssot", Path("scripts/patch-firewall-turboacc-ssot.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+with tempfile.TemporaryDirectory() as td:
+    fw_dir = Path(td) / "luci-app-firewall"
+    zones = fw_dir / "htdocs/luci-static/resources/view/firewall/zones.js"
+    zones.parent.mkdir(parents=True)
+    zones.write_text("function f() {\n" + mod.OLD_FULLCONE_BLOCK + "\n" + mod.OLD_OFFLOAD_BLOCK + "\n}\n", encoding="utf-8")
+    subprocess.run([sys.executable, "scripts/patch-firewall-turboacc-ssot.py", str(fw_dir)], check=True)
+    # 二次执行必须幂等
+    subprocess.run([sys.executable, "scripts/patch-firewall-turboacc-ssot.py", str(fw_dir)], check=True)
+    out = zones.read_text(encoding="utf-8")
+    assert mod.NEW_FULLCONE_BLOCK in out and mod.NEW_OFFLOAD_BLOCK in out
+    assert out.count("o.readonly = true;") == 3
+print("✓ patch-firewall-turboacc-ssot.py 幂等修补门禁通过")
+PY
 echo "✓ SEED AC2 配置与加速态校验通过"
 
 echo "=== [5/5] GEB 分形文档同构门禁（L1 / L2 / L3） ==="

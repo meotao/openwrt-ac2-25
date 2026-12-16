@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env 的 TURBOACC_* 与 KERNEL_PATCHVER；参数为 <openwrt_dir> [enable_sfe]
-# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、精简中文菜单名为 Turbo ACC、修复内核配置宏并清除 fullconenat 冲突包
+# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、精简中文菜单名为 Turbo ACC、在 turboacc.lua 注入单一真相源与 TPROXY 硬件卸载风险提示、修复内核配置宏并清除 fullconenat 冲突包
 # [POS]: scripts/ 的 TurboACC 集成器，阻断上游分支漂移导致的内核补丁冲突
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -110,6 +110,44 @@ if [ -f "${TURBOACC_PO}" ]; then
   echo "✓ Turbo ACC 中文标签已调整为 Turbo ACC"
 else
   echo "ERROR: 未找到 TurboACC 中文翻译文件: ${TURBOACC_PO}" >&2
+  exit 1
+fi
+
+# 在 TurboACC CBI 视图标注唯一真相源与 OpenSurge/TPROXY 共存时须关闭硬件流卸载
+TURBOACC_CBI="./package/turboacc/luci-app-turboacc/luasrc/model/cbi/turboacc.lua"
+if [ -f "${TURBOACC_CBI}" ]; then
+  python3 - "${TURBOACC_CBI}" <<'PY'
+from pathlib import Path
+import sys
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+
+patches = [
+    (
+        'm.description = translate("Opensource Flow Offloading driver (Fast Path or Hardware NAT)")',
+        'm.description = translate("Opensource Flow Offloading driver (Fast Path or Hardware NAT)") .. "（本页为软件/硬件流卸载与 FullCone NAT 的唯一生效配置源，防火墙页仅作只读展示）"',
+        "turboacc/ssot-desc",
+    ),
+    (
+        'hw_flow.description = translate("Requires hardware NAT support, implemented at least for mt762x")',
+        'hw_flow.description = translate("Requires hardware NAT support, implemented at least for mt762x") .. "（注意：与透明代理（OpenSurge / OpenClash 等 TPROXY）共存时必须保持关闭；若 OpenClash 启用 Fake-IP/TPROXY 出现转发异常可一并关闭软件流卸载）"',
+        "turboacc/hw-flow-tproxy-warn",
+    ),
+]
+
+for old, new, label in patches:
+    if new in text:
+        continue
+    if old not in text:
+        raise SystemExit(f"ERROR: {p} 未命中预期 {label} 锚点")
+    text = text.replace(old, new, 1)
+
+p.write_text(text, encoding="utf-8")
+PY
+  echo "✓ Turbo ACC CBI 已注入唯一真相源与 TPROXY 硬件卸载警示"
+else
+  echo "ERROR: 未找到 TurboACC CBI 文件: ${TURBOACC_CBI}" >&2
   exit 1
 fi
 

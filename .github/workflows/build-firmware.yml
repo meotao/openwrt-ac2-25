@@ -62,38 +62,55 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
     name: SEED AC2 仓库与公共仓门禁校验
-    runs-on: ${{ inputs.build_runner || 'self-hosted' }}
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (inputs.build_runner || 'self-hosted') || 'ubuntu-22.04' }}
+    permissions:
+      contents: read
     steps:
       - name: 检出本分支
         uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: 读取公共仓锁版 Commit
+      - name: 读取公共仓锁版 Commit（纯文本解析，不执行未审核脚本）
         id: common_meta
         run: |
-          source scripts/versions.env
+          COMMON_REF="$(sed -n 's/^COMMON_REF="\([0-9a-f]\{40\}\)"$/\1/p' scripts/versions.env | head -n 1)"
+          if ! [[ "${COMMON_REF}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: scripts/versions.env 中 COMMON_REF 格式无效" >&2
+            exit 1
+          fi
           echo "ref=${COMMON_REF}" >> "$GITHUB_OUTPUT"
 
       - name: 检出公共组件仓 (openwrt-common)
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/checkout@v4.2.2
         with:
           repository: meotao/openwrt-common
           ref: ${{ steps.common_meta.outputs.ref }}
           ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
+          persist-credentials: false
           path: common
 
-      - name: 执行仓库门禁脚本
+      - name: 执行全量仓库与公共仓联动门禁（可信上下文）
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: bash scripts/verify-repo.sh
+
+      - name: 执行本仓无私钥静态门禁（Fork PR 兜底）
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: bash scripts/verify-repo.sh --skip-common
 
   build:
     name: 编译 BeeconMini SEED AC2 (25.12)
     needs: verify
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && ((inputs.build_runner || 'self-hosted') != 'self-hosted' || github.ref == 'refs/heads/main')
     runs-on: ${{ inputs.build_runner || 'self-hosted' }}
+    permissions:
+      contents: write
     timeout-minutes: 360
 
     steps:
@@ -155,7 +172,10 @@ jobs:
         if: ${{ (inputs.build_runner || 'self-hosted') == 'self-hosted' }}
         run: |
           mkdir -p "$WORKSPACE" /cache/dl /cache/ccache
-          rm -rf "$WORKSPACE/openwrt" "$WORKSPACE/opensurge-router" "$GITHUB_WORKSPACE/firmware"
+          rm -rf "$WORKSPACE/openwrt" "$GITHUB_WORKSPACE/firmware"
+          if [ ! -L "$WORKSPACE/.opensurge-router-stage" ] && [ -f "$WORKSPACE/.opensurge-router-stage/.openwrt-common-stage" ]; then
+            rm -rf "$WORKSPACE/.opensurge-router-stage"
+          fi
           echo "✓ 已清空旧工作树，挂接持久化 /cache/dl ($(du -sh /cache/dl | awk '{print $1}')) 与 /cache/ccache ($(du -sh /cache/ccache | awk '{print $1}'))"
 
       - name: 克隆官方 ImmortalWrt 25.12.2 锁定基线
@@ -192,8 +212,11 @@ jobs:
         id: go_meta
         if: ${{ inputs.enable_opensurge }}
         run: |
+          OPENSURGE_PKG_REAL="$(realpath "$WORKSPACE/openwrt/package/opensurge")"
+          OPENSURGE_ROOT="$(dirname "$(dirname "${OPENSURGE_PKG_REAL}")")"
+          test -f "${OPENSURGE_ROOT}/inputs/sources.json"
           jq -er '"version=" + (.baseline_go_version | ltrimstr("go"))' \
-            "$WORKSPACE/opensurge-router/inputs/sources.json" >> "$GITHUB_OUTPUT"
+            "${OPENSURGE_ROOT}/inputs/sources.json" >> "$GITHUB_OUTPUT"
 
       - name: 安装 OpenSurge 匹配 Go 工具链（仅启用 OpenSurge）
         if: ${{ inputs.enable_opensurge }}
@@ -231,8 +254,7 @@ jobs:
         working-directory: ${{ env.WORKSPACE }}/openwrt
         run: |
           make download -j16
-          find dl/ -type f -size -1024c -exec ls -l {} \;
-          find dl/ -type f -size -1024c -exec rm -f {} \;
+          find dl/ -type f -size 0c -print -delete
 
       - name: 编译固件
         working-directory: ${{ env.WORKSPACE }}/openwrt
@@ -318,7 +340,6 @@ jobs:
 
       - name: 上传固件 Artifacts（仅未发布 Release 时兜底）
         if: ${{ inputs.publish_release == false }}
-        continue-on-error: true
         uses: actions/upload-artifact@v4.6.2
         with:
           name: ImmortalWrt-SEED-AC2-${{ github.run_number }}

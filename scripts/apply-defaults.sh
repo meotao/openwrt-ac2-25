@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、scripts/inject-ac2-board.py、scripts/patch-ac2-dts.py、openwrt-common 与 files/etc/uci-defaults/94-accel-defaults；参数为 <openwrt_dir>
-# [OUTPUT]: 注入公共默认态与可选 OpenSurge 预置资产、写入 SEED AC2 TurboACC 加速钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0 并锁定 Filogic Vermagic
+# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、scripts/inject-ac2-board.py、scripts/patch-ac2-dts.py、openwrt-common、files/etc/uci-defaults/94-accel-defaults 与 files/usr/libexec/platform/packet-steering.sh；参数为 <openwrt_dir>
+# [OUTPUT]: 注入公共默认态与可选 OpenSurge 预置资产、写入 SEED AC2 TurboACC 加速钩子与双核网卡中断分核钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0 并锁定 Filogic Vermagic
 # [POS]: openwrt-ac2-25 独立仓的固件默认态、DTS 与 Vermagic 注入器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -21,10 +21,12 @@ bash "${COMMON_DIR}/scripts/apply-common-defaults.sh" "${OPENWRT_DIR}"
 
 cd "${OPENWRT_DIR}"
 
-echo "=== 2. 注入 SEED AC2 TurboACC 方案 2 加速默认态 ==="
-mkdir -p package/base-files/files/etc/uci-defaults
+echo "=== 2. 注入 SEED AC2 TurboACC 方案 2 加速默认态与双核网卡中断分核钩子 ==="
+mkdir -p package/base-files/files/etc/uci-defaults package/base-files/files/usr/libexec/platform
 install -m 0755 "${REPO_ROOT}/files/etc/uci-defaults/94-accel-defaults" \
   package/base-files/files/etc/uci-defaults/94-accel-defaults
+install -m 0755 "${REPO_ROOT}/files/usr/libexec/platform/packet-steering.sh" \
+  package/base-files/files/usr/libexec/platform/packet-steering.sh
 
 echo "=== 3. 向官方上游源码树注入 SEED AC2 板级定义并锁定 i2c0 -> /i2c_rtl8238b ==="
 python3 "${SCRIPT_DIR}/inject-ac2-board.py" "${OPENWRT_DIR}"

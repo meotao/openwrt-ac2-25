@@ -131,7 +131,7 @@ patches = [
     ),
     (
         'hw_flow.description = translate("Requires hardware NAT support, implemented at least for mt762x")',
-        'hw_flow.description = translate("Requires hardware NAT support, implemented at least for mt762x") .. "（注意：与透明代理（OpenSurge / OpenClash 等 TPROXY）共存时必须保持关闭；若 OpenClash 启用 Fake-IP/TPROXY 出现转发异常可一并关闭软件流卸载）"',
+        'hw_flow.description = translate("Requires hardware NAT support, implemented at least for mt762x") .. "（注意：与透明代理（如 OpenClash 等）共存时必须保持关闭；若启用 Fake-IP/TPROXY 出现转发异常可一并关闭软件流卸载）"',
         "turboacc/hw-flow-tproxy-warn",
     ),
 ]

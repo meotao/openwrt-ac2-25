@@ -445,7 +445,10 @@ with tempfile.TemporaryDirectory() as td:
     out = zones.read_text(encoding="utf-8")
     assert mod.NEW_FULLCONE_BLOCK in out and mod.NEW_OFFLOAD_BLOCK in out
     assert out.count("o.readonly = true;") == 3
-print("✓ patch-firewall-turboacc-ssot.py 幂等修补门禁通过")
+    assert "opensurge" not in out.lower(), "防火墙页公开文案不得出现内部组件名 OpenSurge"
+assert "opensurge" not in Path("scripts/integrate-turboacc.sh").read_text(encoding="utf-8").lower().split("patches = [", 1)[1], \
+    "Turbo ACC 页面公开文案不得出现内部组件名 OpenSurge"
+print("✓ patch-firewall-turboacc-ssot.py 幂等修补与文案脱敏门禁通过")
 PY
 echo "✓ SEED AC2 配置与加速态校验通过"
 

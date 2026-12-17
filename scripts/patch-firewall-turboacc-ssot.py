@@ -56,7 +56,7 @@ OLD_OFFLOAD_BLOCK = """\t\tif (L.hasSystemFeature('offloading')) {
 
 NEW_OFFLOAD_BLOCK = """\t\tif (L.hasSystemFeature('offloading')) {
 \t\t\ts = m.section(form.TypedSection, 'defaults', _('Routing/NAT Offloading'),
-\t\t\t\t'已由「网络 → Turbo ACC」统一接管，本页仅只读展示当前生效值。与透明代理（OpenSurge / OpenClash 等 TPROXY）共存时请保持关闭硬件流卸载。');
+\t\t\t\t'已由「网络 → Turbo ACC」统一接管，本页仅只读展示当前生效值。与透明代理（如 OpenClash 等）共存时请保持关闭硬件流卸载。');
 
 \t\t\ts.anonymous = true;
 \t\t\ts.addremove = false;

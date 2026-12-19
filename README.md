@@ -1,6 +1,6 @@
 # BeeconMini SEED AC2 固件构建独立仓 — `openwrt-ac2-25`
 
-> 独立固件构建仓，面向 **BeeconMini SEED AC2**（MT7981B 双核 + RTL8373 8 口 2.5G/PoE，无内置 Wi-Fi，官方上游 **ImmortalWrt 25.12.2 / Linux 6.12.103 / APK**），以 `beeconmini-ac2-packages` 硬件管理三件套全量替换 `bmgsw`。公共组件（MaoFan v1.3.0 补丁、OpenSurge 预置、OpenClash 预配置、IPv6 方案 A、双模软件源镜像池、KMS/UPnP/nlbwmon/ttyd 调优）统一由 `meotao/openwrt-common` 锁定 SHA 引入。
+> 独立固件构建仓，面向 **BeeconMini SEED AC2**（MT7981B 双核 + RTL8373 8 口 2.5G/PoE，无内置 Wi-Fi，官方上游 **ImmortalWrt 25.12.2 / Linux 6.12.103 / APK**），以 `beeconmini-ac2-packages` 硬件管理三件套全量替换 `bmgsw`。公共组件（MaoFan v1.3.1 补丁、OpenSurge 预置、OpenClash 预配置、IPv6 方案 A、双模软件源镜像池、KMS/UPnP/nlbwmon/ttyd 调优）统一由 `meotao/openwrt-common` 锁定 SHA 引入。
 
 ## 核心特性
 

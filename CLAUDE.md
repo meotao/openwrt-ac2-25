@@ -1,5 +1,5 @@
 project: openwrt-ac2-25 - BeeconMini SEED AC2 专用官方 ImmortalWrt 25.12.2 独立固件构建仓（脱厂注入 AC2 板级定义 + beeconmini-ac2-packages + TurboACC 6.12 + openwrt-common）
-stack: 官方 ImmortalWrt v25.12.2 (4fc16f29) + Linux 6.12.103 + APK + GitHub Actions + Bash + Python + OpenWrt Kconfig + TurboACC 6.12 + beeconmini-ac2-packages (kmod-bm-gsw 6.12 / rtlgsw / bxplug / LuCI 原生管理+诊断) + openwrt-common (MaoFan v1.3.0 / OpenSurge v0.3.1)
+stack: 官方 ImmortalWrt v25.12.2 (4fc16f29) + Linux 6.12.103 + APK + GitHub Actions + Bash + Python + OpenWrt Kconfig + TurboACC 6.12 + beeconmini-ac2-packages (kmod-bm-gsw 6.12 / rtlgsw / bxplug / LuCI 原生管理+诊断) + openwrt-common (MaoFan v1.3.1 / OpenSurge v0.3.1)
 directory:
   .github/: GitHub Actions 单机型编译与自动发布工作流（1 个子目录：workflows/）
   boards/: SEED AC2 板级设备树原件（mt7981b-beeconmini-seed-ac2.dts），由 inject-ac2-board.py 注入官方上游源码树

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env、已拉取的 openwrt-common 目录与环境变量 BEECONMINI_{LOCAL_DIR,DEPLOY_KEY,REPO_TOKEN} / OPENSURGE_{LOCAL_DIR,DEPLOY_KEY,REPO_TOKEN}；参数为 <openwrt_dir> [common_dir]
-# [OUTPUT]: 拉取独立仓 AC2 硬件管理三件套，并委托 openwrt-common 集成修补后的 MaoFan（启用 --enable-ac2-rtlgsw）与 OpenSurge 至 <openwrt_dir>/package
+# [INPUT]: 依赖 scripts/versions.env、已拉取的 openwrt-common 目录与环境变量 BEECONMINI_{LOCAL_DIR,DEPLOY_KEY,REPO_TOKEN} / OPENFLOW_{LOCAL_DIR,DEPLOY_KEY,REPO_TOKEN}；参数为 <openwrt_dir> [common_dir]
+# [OUTPUT]: 拉取独立仓 AC2 硬件管理三件套，并委托 openwrt-common 集成修补后的 MaoFan（启用 --enable-ac2-rtlgsw）与 OpenFlow 套件至 <openwrt_dir>/package
 # [POS]: scripts/ 的薄封装包集成编排器，在 feeds update 之前执行
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -87,5 +87,5 @@ for pkg in kmod-bm-gsw beeconmini-hw-daemons luci-app-beeconmini-ac2; do
 done
 echo "✓ AC2 硬件管理三件套已就位 (kmod-bm-gsw / beeconmini-hw-daemons / luci-app-beeconmini-ac2)"
 
-echo "=== 2. 委托 openwrt-common 整合 MaoFan（含 AC2 9 口补丁）与 OpenSurge ==="
+echo "=== 2. 委托 openwrt-common 整合 MaoFan（含 AC2 9 口补丁）与 OpenFlow ==="
 bash "${COMMON_DIR}/scripts/integrate-common-packages.sh" "${OPENWRT_DIR}" --enable-ac2-rtlgsw

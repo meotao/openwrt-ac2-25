@@ -113,7 +113,7 @@ else
   exit 1
 fi
 
-# 在 TurboACC CBI 视图标注唯一真相源与 OpenSurge/TPROXY 共存时须关闭硬件流卸载
+# 在 TurboACC CBI 视图标注唯一真相源与 OpenFlow/TPROXY 共存时须关闭硬件流卸载
 TURBOACC_CBI="./package/turboacc/luci-app-turboacc/luasrc/model/cbi/turboacc.lua"
 if [ -f "${TURBOACC_CBI}" ]; then
   python3 - "${TURBOACC_CBI}" <<'PY'

@@ -7,19 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      enable_opensurge:
-        description: '集成自研 OpenSurge 透明代理（勾选=集成 OpenSurge+Geodata；不勾选=纯净公共版仅保留 OpenClash）'
+      enable_openflow:
+        description: '集成自研 OpenFlow 透明代理网关（勾选=集成 OpenFlow+原版 Mihomo+Tailscale；不勾选=纯净公共版仅保留 OpenClash）'
         required: false
         default: true
         type: boolean
-      ads_rule_preset:
-        description: 'OpenSurge 去广告规则（custom=自有隐私保护含PCDN+去广告；builtin=内置 Cats-Team/AdRules；未集成 OpenSurge 时自动忽略）'
-        required: false
-        default: 'custom'
-        type: choice
-        options:
-          - 'custom'
-          - 'builtin'
       upnp_policy:
         description: 'UPnP 策略（static_140_149=仅放行 .140-.149 静态段；default_safe=全网段放行高端口+禁PCDN端口；disabled=默认关闭 UPnP）'
         required: false
@@ -30,7 +22,7 @@ on:
           - 'default_safe'
           - 'disabled'
       enable_sfe:
-        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenSurge 共存默认关闭)'
+        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenFlow 共存默认关闭)'
         required: false
         default: 'false'
         type: choice
@@ -173,9 +165,11 @@ jobs:
         run: |
           mkdir -p "$WORKSPACE" /cache/dl /cache/ccache
           rm -rf "$WORKSPACE/openwrt" "$GITHUB_WORKSPACE/firmware"
-          if [ ! -L "$WORKSPACE/.opensurge-router-stage" ] && [ -f "$WORKSPACE/.opensurge-router-stage/.openwrt-common-stage" ]; then
-            rm -rf "$WORKSPACE/.opensurge-router-stage"
-          fi
+          for stage_dir in "$WORKSPACE/.openflow-stage" "$WORKSPACE/.opensurge-router-stage"; do
+            if [ ! -L "${stage_dir}" ] && [ -f "${stage_dir}/.openwrt-common-stage" ]; then
+              rm -rf "${stage_dir}"
+            fi
+          done
           echo "✓ 已清空旧工作树，挂接持久化 /cache/dl ($(du -sh /cache/dl | awk '{print $1}')) 与 /cache/ccache ($(du -sh /cache/ccache | awk '{print $1}'))"
 
       - name: 克隆官方 ImmortalWrt 25.12.2 锁定基线
@@ -197,29 +191,28 @@ jobs:
             "$WORKSPACE/openwrt" \
             "${{ github.event.inputs.enable_sfe || 'false' }}"
 
-      - name: 整合独立仓 AC2 硬件三件套与公共包/可选 OpenSurge (opensurge=${{ inputs.enable_opensurge }}, ads=${{ inputs.ads_rule_preset || 'custom' }})
+      - name: 整合独立仓 AC2 硬件三件套与公共包/可选 OpenFlow (openflow=${{ inputs.enable_openflow }})
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
-          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
           BEECONMINI_DEPLOY_KEY: ${{ secrets.BEECONMINI_DEPLOY_KEY }}
           BEECONMINI_REPO_TOKEN: ${{ secrets.BEECONMINI_REPO_TOKEN }}
-          OPENSURGE_DEPLOY_KEY: ${{ secrets.OPENSURGE_DEPLOY_KEY }}
-          OPENSURGE_REPO_TOKEN: ${{ secrets.OPENSURGE_REPO_TOKEN }}
+          OPENFLOW_DEPLOY_KEY: ${{ secrets.OPENFLOW_DEPLOY_KEY }}
+          OPENFLOW_REPO_TOKEN: ${{ secrets.OPENFLOW_REPO_TOKEN }}
         run: |
           bash scripts/integrate-packages.sh "$WORKSPACE/openwrt"
 
-      - name: 读取 OpenSurge 锁定 Go 版本（仅启用 OpenSurge）
+      - name: 读取 OpenFlow 锁定 Go 版本（仅启用 OpenFlow）
         id: go_meta
-        if: ${{ inputs.enable_opensurge }}
+        if: ${{ inputs.enable_openflow }}
         run: |
-          OPENSURGE_PKG_REAL="$(realpath "$WORKSPACE/openwrt/package/opensurge")"
-          OPENSURGE_ROOT="$(dirname "$(dirname "${OPENSURGE_PKG_REAL}")")"
-          test -f "${OPENSURGE_ROOT}/inputs/sources.json"
+          OPENFLOW_SUITE_REAL="$(realpath "$WORKSPACE/openwrt/package/openflow-suite")"
+          OPENFLOW_ROOT="$(dirname "${OPENFLOW_SUITE_REAL}")"
+          test -f "${OPENFLOW_ROOT}/inputs/sources.json"
           jq -er '"version=" + (.baseline_go_version | ltrimstr("go"))' \
-            "${OPENSURGE_ROOT}/inputs/sources.json" >> "$GITHUB_OUTPUT"
+            "${OPENFLOW_ROOT}/inputs/sources.json" >> "$GITHUB_OUTPUT"
 
-      - name: 安装 OpenSurge 匹配 Go 工具链（仅启用 OpenSurge）
-        if: ${{ inputs.enable_opensurge }}
+      - name: 安装 OpenFlow 匹配 Go 工具链（仅启用 OpenFlow）
+        if: ${{ inputs.enable_openflow }}
         uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.go_meta.outputs.version }}
@@ -230,8 +223,6 @@ jobs:
 
       - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 上游板级定义与 Filogic Vermagic
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
-          OPENSURGE_ADS_PRESET: ${{ inputs.ads_rule_preset || 'custom' }}
           UPNP_POLICY: ${{ inputs.upnp_policy || 'static_140_149' }}
           UPNP_ALLOW_HOSTS: ${{ vars.UPNP_ALLOW_HOSTS }}
           ROOT_SSH_PUBKEY: ${{ secrets.ROOT_SSH_PUBKEY }}
@@ -239,12 +230,12 @@ jobs:
 
       - name: 合成 SEED AC2 配置并执行硬门禁断言
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
         run: |
           bash scripts/assemble-config.sh \
             "$WORKSPACE/openwrt" \
             "${{ github.event.inputs.enable_sfe || 'false' }}" \
-            "${{ inputs.enable_opensurge }}"
+            "${{ inputs.enable_openflow }}"
 
       - name: SSH 调试 (可选)
         uses: P3TERX/ssh2actions@v1.0.0
@@ -259,7 +250,7 @@ jobs:
       - name: 编译固件
         working-directory: ${{ env.WORKSPACE }}/openwrt
         env:
-          ENABLE_OPENSURGE: ${{ inputs.enable_opensurge }}
+          ENABLE_OPENFLOW: ${{ inputs.enable_openflow }}
           CCACHE_DIR: /cache/ccache
         run: |
           if [ -d /cache/ccache ]; then
@@ -270,12 +261,12 @@ jobs:
             ccache -M 20G >/dev/null 2>&1 || true
           fi
           MAKE_EXTRA=()
-          if [ "${ENABLE_OPENSURGE}" = "true" ]; then
-            OPENSURGE_GO_BIN="$(command -v go)"
-            MAKE_EXTRA+=("OPENSURGE_GO=${OPENSURGE_GO_BIN}")
-            echo ">>> 编译 BeeconMini SEED AC2 (opensurge=true) | CPU: $(nproc) | Go: $(${OPENSURGE_GO_BIN} version)"
+          if [ "${ENABLE_OPENFLOW}" = "true" ]; then
+            OPENFLOW_GO_BIN="$(command -v go)"
+            MAKE_EXTRA+=("OPENFLOW_GO=${OPENFLOW_GO_BIN}")
+            echo ">>> 编译 BeeconMini SEED AC2 (openflow=true) | CPU: $(nproc) | Go: $(${OPENFLOW_GO_BIN} version)"
           else
-            echo ">>> 编译 BeeconMini SEED AC2 (opensurge=false) | CPU: $(nproc)"
+            echo ">>> 编译 BeeconMini SEED AC2 (openflow=false) | CPU: $(nproc)"
           fi
           if ! make -j"$(nproc)" "${MAKE_EXTRA[@]}"; then
             set +e
@@ -299,12 +290,10 @@ jobs:
         run: |
           source common/versions-common.env
           source scripts/versions.env
-          OS_FLAG="${{ inputs.enable_opensurge }}"
-          ADS_PRESET="${{ inputs.ads_rule_preset || 'custom' }}"
+          OF_FLAG="${{ inputs.enable_openflow }}"
           UPNP_MODE="${{ inputs.upnp_policy || 'static_140_149' }}"
-          VARIANT="$( [ "${OS_FLAG}" = "true" ] && echo "opensurge" || echo "public" )"
-          echo "enable_opensurge=${OS_FLAG}" >> "$GITHUB_OUTPUT"
-          echo "ads_preset=${ADS_PRESET}" >> "$GITHUB_OUTPUT"
+          VARIANT="$( [ "${OF_FLAG}" = "true" ] && echo "openflow" || echo "public" )"
+          echo "enable_openflow=${OF_FLAG}" >> "$GITHUB_OUTPUT"
           echo "upnp_policy=${UPNP_MODE}" >> "$GITHUB_OUTPUT"
           echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
           echo "release_tag=25.12-AC2-${VARIANT}-$(date +'%Y%m%d-%H%M')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
@@ -313,7 +302,7 @@ jobs:
           echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "beeconmini_ref=${BEECONMINI_PKGS_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
-          echo "opensurge_ref=${OPENSURGE_REF:0:12}" >> "$GITHUB_OUTPUT"
+          echo "openflow_ref=${OPENFLOW_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
 
       - name: 发布 GitHub Release
@@ -328,11 +317,11 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             ## 官方 ImmortalWrt 25.12.2 (APK / Linux 6.12.103) + 硬件三件套 + MaoFan ${{ steps.tag.outputs.maofan_tag }} + TurboACC (BeeconMini SEED AC2)
-            - **构建选项**: `enable_opensurge=${{ steps.tag.outputs.enable_opensurge }}` | `ads_rule_preset=${{ steps.tag.outputs.ads_preset }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
+            - **构建选项**: `enable_openflow=${{ steps.tag.outputs.enable_openflow }}` | `upnp_policy=${{ steps.tag.outputs.upnp_policy }}`
             - **源码**: 官方 `immortalwrt/immortalwrt` `v25.12.2` (`${{ steps.tag.outputs.immortalwrt_commit }}`) + 静态注入 SEED AC2 4 处板级定义 | 内核 6.12.103 | 包管理器 `apk` | 公共仓 `openwrt-common@${{ steps.tag.outputs.common_ref }}`
             - **硬件管理三件套**: `meotao/beeconmini-ac2-packages@${{ steps.tag.outputs.beeconmini_ref }}`（全量替换 `bmgsw`：6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 原生 LuCI 视图含网络诊断 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`）
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（含 SEED AC2 9 口物理网口实时面板、增强 u32 回绕清洗、4s–12s 轮询与全链路屏蔽在线更新）
-            - **代理**: OpenSurge=`${{ steps.tag.outputs.enable_opensurge }}`（`${{ steps.tag.outputs.opensurge_ref }}`，规则=`${{ steps.tag.outputs.ads_preset }}`）+ OpenClash
+            - **代理**: OpenFlow=`${{ steps.tag.outputs.enable_openflow }}`（`${{ steps.tag.outputs.openflow_ref }}`，内置原版 Mihomo + Tailscale + 三份自有防护规则）+ OpenClash 备选（默认禁用零开销共存）
             - **加速与调优**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）+ `openwrt-common` 4MB UDP/QUIC 缓冲与 `router-conntrack` 下限保底 `16384/65536`
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})

@@ -216,10 +216,10 @@ for required in (
     "repository: meotao/openwrt-common",
     "secrets.COMMON_DEPLOY_KEY",
     "secrets.BEECONMINI_DEPLOY_KEY",
+    "secrets.OPENFLOW_DEPLOY_KEY",
     "bash scripts/integrate-packages.sh",
     "bash scripts/verify-repo.sh --skip-common",
-    "enable_opensurge:",
-    "ads_rule_preset:",
+    "enable_openflow:",
     "upnp_policy:",
     "inputs.publish_release != false",
     "softprops/action-gh-release",
@@ -232,22 +232,20 @@ assert "persist-credentials: false" in verify_block, "verify checkout 必须配�
 assert "source scripts/versions.env" not in verify_block, "verify 阶段不得直接 source 未审 PR 的 versions.env"
 assert "continue-on-error: true" not in build_wf, "唯一 Artifact 兜底上传不得配置 continue-on-error: true"
 assert "-size -1024c" not in build_wf, "禁止对持久 dl/ 池按 <1024c 误删合法小下载包"
-assert '$WORKSPACE/opensurge-router/inputs/sources.json' not in build_block, \
-    "go_meta 禁止硬编码旧目录 $WORKSPACE/opensurge-router/inputs/sources.json"
-assert 'rm -rf "$WORKSPACE/opensurge-router"' not in build_block, \
-    "禁止无条件 rm -rf $WORKSPACE/opensurge-router"
-assert 'realpath "$WORKSPACE/openwrt/package/opensurge"' in build_block, \
-    "go_meta 必须通过 realpath $WORKSPACE/openwrt/package/opensurge 定位 OpenSurge sources.json"
+assert "enable_opensurge" not in build_wf and "OPENSURGE_" not in build_wf, \
+    "build-firmware.yml 不得残留已废弃的 OpenSurge 构建选项或密钥"
+assert 'realpath "$WORKSPACE/openwrt/package/openflow-suite"' in build_block, \
+    "go_meta 必须通过 realpath $WORKSPACE/openwrt/package/openflow-suite 定位 OpenFlow sources.json"
 
 common_dir = os.environ.get("COMMON_DIR", "").strip()
 if common_dir:
     common_int = Path(common_dir) / "scripts/integrate-common-packages.sh"
     assert common_int.is_file(), f"缺少 {common_int}"
     c_text = common_int.read_text(encoding="utf-8")
-    assert ".opensurge-router-stage" in c_text and ".openwrt-common-stage" in c_text, \
-        "common 集成脚本必须使用带标记的独立 .opensurge-router-stage 暂存目录"
-    assert 'EXPECTED_LINK_TARGET="${OPENSURGE_STAGE}/package/opensurge"' in c_text and 'ln -sfn "${EXPECTED_LINK_TARGET}" "${PKG_LINK}"' in c_text and "rollback_stage" in c_text, \
-        "common 集成脚本必须原子切换并校验 package/opensurge 符号链接，失败时回滚旧 stage"
+    assert ".openflow-stage" in c_text and ".openwrt-common-stage" in c_text, \
+        "common 集成脚本必须使用带标记的独立 .openflow-stage 暂存目录"
+    assert 'EXPECTED_LINK_TARGET="${OPENFLOW_STAGE}/package"' in c_text and 'ln -sfn "${EXPECTED_LINK_TARGET}" "${PKG_LINK}"' in c_text and "rollback_stage" in c_text, \
+        "common 集成脚本必须原子切换并校验 package/openflow-suite 符号链接，失败时回滚旧 stage"
 print("✓ workflow 按 job 精确表达式/负向自测与跨仓 staging-go_meta 门禁校验通过")
 PY
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、scripts/inject-ac2-board.py、scripts/patch-ac2-dts.py、openwrt-common、files/etc/uci-defaults/94-accel-defaults 与 files/usr/libexec/platform/packet-steering.sh；参数为 <openwrt_dir>
-# [OUTPUT]: 注入公共默认态与可选 OpenSurge 预置资产、写入 SEED AC2 TurboACC 加速钩子与双核网卡中断分核钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0 并锁定 Filogic Vermagic
+# [OUTPUT]: 注入公共默认态、写入 SEED AC2 TurboACC 加速钩子与双核网卡中断分核钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0 并锁定 Filogic Vermagic
 # [POS]: openwrt-ac2-25 独立仓的固件默认态、DTS 与 Vermagic 注入器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -16,7 +16,7 @@ COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 
 OPENWRT_DIR="$(cd "${1:?Usage: apply-defaults.sh <openwrt_dir>}" && pwd)"
 
-echo "=== 1. 注入 openwrt-common 公共默认态与 OpenSurge 预置资产 ==="
+echo "=== 1. 注入 openwrt-common 公共默认态 ==="
 bash "${COMMON_DIR}/scripts/apply-common-defaults.sh" "${OPENWRT_DIR}"
 
 cd "${OPENWRT_DIR}"

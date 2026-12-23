@@ -6,7 +6,7 @@
 
 - **底层基线**：官方 `immortalwrt/immortalwrt` `v25.12.2`（Linux `6.12.103` / `apk`），通过 `scripts/inject-ac2-board.py` 静态注入 SEED AC2 4 处板级定义（脱厂独立维护）
 - **硬件管理三件套**：`meotao/beeconmini-ac2-packages`（Linux 6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 低 fork 单次 `awk` `csdp_update_sta_info` + 原生 LuCI **7 整合视图**含网络诊断 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`），禁用 `bmgsw`/`kmod-mdio-netlink` 与无 Wi-Fi 机型的 `wpad/hostapd/iw`
-- **加速引擎与中断分核**：Linux 6.12 锁版 **Turbo ACC**（纯软件流表卸载 `sw_flow=1/hw_flow=0` + BBR + Fullcone NAT，默认关闭 SFE）+ 平台专属 `/usr/libexec/platform/packet-steering.sh`（MT7981B TX→CPU0 / RX→CPU1 硬中断与 NAPI 固定分核，关闭 RPS 跨核抖动）
+- **加速引擎与中断分核**：Linux 6.12 锁版 **Turbo ACC**（纯软件流表卸载 `sw_flow=1/hw_flow=0` + BBR + Fullcone NAT；SFE 因破坏官方 kmod ABI 已停用）+ 平台专属 `/usr/libexec/platform/packet-steering.sh`（MT7981B TX→CPU0 / RX→CPU1 硬中断与 NAPI 固定分核，关闭 RPS 跨核抖动）
 - **公共组件**：`meotao/openwrt-common`（锁定 `COMMON_REF` 40 位 SHA，见 `scripts/versions.env`），支持 `enable_openflow` / `upnp_policy` 独立编译开关与 `self-hosted` / `ubuntu-22.04` 双轨构建
 
 ## 本地门禁校验

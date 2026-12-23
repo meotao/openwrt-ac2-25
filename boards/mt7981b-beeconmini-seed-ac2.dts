@@ -50,8 +50,6 @@
 		compatible = "realtek,rtl8373";
 		mediatek,mdio = <&mdio_bus>;
 		mediatek,reset-pin = <&pio 1 GPIO_ACTIVE_HIGH>;
-		interrupt-parent = <&pio>;
-		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
 		status = "okay";
 	};
 

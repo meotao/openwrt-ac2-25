@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、scripts/inject-ac2-board.py、scripts/patch-ac2-dts.py、openwrt-common、files/etc/uci-defaults/94-accel-defaults 与 files/usr/libexec/platform/packet-steering.sh；参数为 <openwrt_dir>
-# [OUTPUT]: 注入公共默认态、写入 SEED AC2 TurboACC 加速钩子与双核网卡中断分核钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0 并锁定 Filogic Vermagic
-# [POS]: openwrt-ac2-25 独立仓的固件默认态、DTS 与 Vermagic 注入器
+# [INPUT]: 依赖 scripts/versions.env、scripts/common-lib.sh、scripts/inject-ac2-board.py、scripts/patch-ac2-dts.py、openwrt-common、configs/kernel/official-25.12.2-filogic.config.set、files/etc/uci-defaults/94-accel-defaults 与 files/usr/libexec/platform/packet-steering.sh；参数为 <openwrt_dir>
+# [OUTPUT]: 注入公共默认态、写入 SEED AC2 TurboACC 加速钩子与双核网卡中断分核钩子、向官方上游注入 AC2 板级定义、修补 DTS i2c0，并合并官方内核配置基线以自然生成 Filogic vermagic
+# [POS]: openwrt-ac2-25 独立仓的固件默认态、DTS 与官方内核配置注入器
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 set -euo pipefail
@@ -37,14 +37,30 @@ if [ ! -f "${AC2_DTS}" ]; then
 fi
 python3 "${SCRIPT_DIR}/patch-ac2-dts.py" "${AC2_DTS}"
 
-echo "=== 4. 锁定 Filogic 平台 vermagic (${VERMAGIC_MEDIATEK_FILOGIC}) ==="
-printf '%s\n' "${VERMAGIC_MEDIATEK_FILOGIC}" > vermagic
-if grep -q 'MKHASH.*md5.*\.vermagic' include/kernel-defaults.mk; then
-  sed -i \
-    's|grep.*\.config\.set.*MKHASH.*md5.*\.vermagic|cp $(TOPDIR)/vermagic $(LINUX_DIR)/.vermagic|' \
-    include/kernel-defaults.mk
-  echo "✓ kernel-defaults.mk patched (${VERMAGIC_MEDIATEK_FILOGIC})"
-else
-  echo "ERROR: include/kernel-defaults.mk 格式不匹配，无法锁定 vermagic" >&2
+echo "=== 4. 合并官方内核配置基线，自然生成 Filogic vermagic (${VERMAGIC_MEDIATEK_FILOGIC}) ==="
+KERNEL_SET="${REPO_ROOT}/configs/kernel/official-25.12.2-filogic.config.set"
+[ -s "${KERNEL_SET}" ] || { echo "ERROR: 缺少官方内核配置基线: ${KERNEL_SET}" >&2; exit 1; }
+KERNEL_SET_MD5="$(config_set_vermagic "${KERNEL_SET}")"
+if [ "${KERNEL_SET_MD5}" != "${VERMAGIC_MEDIATEK_FILOGIC}" ]; then
+  echo "ERROR: 官方内核配置基线损坏: ${KERNEL_SET_MD5} != ${VERMAGIC_MEDIATEK_FILOGIC}" >&2
   exit 1
 fi
+install -m 0644 "${KERNEL_SET}" official-kernel.config
+python3 - include/kernel-defaults.mk <<'PY'
+import sys
+from pathlib import Path
+
+# 必须晚于 CONFIG_KERNEL_* 追加、早于包 KCONFIG 合并，否则官方值会被 OpenWrt 默认项覆盖
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+anchor = "\t$(SCRIPT_DIR)/package-metadata.pl kconfig $(TMP_DIR)/.packageinfo"
+inject = "\tcat $(TOPDIR)/official-kernel.config >> $(LINUX_DIR)/.config.target\n"
+if text.count(anchor) != 1:
+    raise SystemExit(f"ERROR: {path} 的 package-metadata.pl kconfig 锚点数量异常: {text.count(anchor)}")
+if inject in text:
+    if inject + anchor not in text or text.count(inject) != 1:
+        raise SystemExit(f"ERROR: {path} 的官方内核配置注入位置异常")
+else:
+    path.write_text(text.replace(anchor, inject + anchor), encoding="utf-8")
+PY
+echo "✓ 已注入官方内核配置基线，vermagic 由上游规则自然计算"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 scripts/versions.env 的 TURBOACC_* 与 KERNEL_PATCHVER；参数为 <openwrt_dir> [enable_sfe]
-# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、精简中文菜单名为 Turbo ACC、在 turboacc.lua 注入单一真相源与 TPROXY 硬件卸载风险提示、修复内核配置宏并清除 fullconenat 冲突包
-# [POS]: scripts/ 的 TurboACC 集成器，阻断上游分支漂移导致的内核补丁冲突
+# [INPUT]: 依赖 scripts/versions.env 的 TURBOACC_*、IMMORTALWRT_COMMIT 与 KERNEL_PATCHVER，scripts/common-lib.sh 与 patches/fullconenat-nft/；参数为 <openwrt_dir> [enable_sfe=false]
+# [OUTPUT]: 在 <openwrt_dir> 集成锁定提交版 TurboACC、精简中文菜单名为 Turbo ACC、在 turboacc.lua 注入单一真相源与 TPROXY 硬件卸载风险提示、还原官方通用内核树（移除 952 补丁与配置改动），改用带 020 补丁且 PKG_RELEASE=100 的官方 fullconenat-nft；enable_sfe=true 直接报错
+# [POS]: scripts/ 的 TurboACC 集成器，阻断上游分支漂移，并保证集成后内核 ABI 与官方一致
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 set -euo pipefail
@@ -9,14 +9,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/versions.env
 source "${SCRIPT_DIR}/versions.env"
+# shellcheck source=scripts/common-lib.sh
+source "${SCRIPT_DIR}/common-lib.sh"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+FULLCONE_PATCH="${REPO_ROOT}/patches/fullconenat-nft/020-never-claim-ct-notifier-slot.patch"
 
-OPENWRT_DIR="${1:?Usage: integrate-turboacc.sh <openwrt_dir> [true|false]}"
-ENABLE_SFE="${2:-true}"
+OPENWRT_DIR="${1:?Usage: integrate-turboacc.sh <openwrt_dir> [false]}"
+ENABLE_SFE="${2:-false}"
 
 case "${ENABLE_SFE}" in
-  true|false) ;;
+  false) ;;
+  true)
+    echo "ERROR: SFE 依赖 952/953/613 内核补丁，会改变结构体布局并破坏官方 kmod ABI，已禁止启用 (ENABLE_SFE=true)" >&2
+    exit 1
+    ;;
   *)
-    echo "ERROR: enable_sfe 必须为 true 或 false，收到: ${ENABLE_SFE}" >&2
+    echo "ERROR: enable_sfe 仅允许 false，收到: ${ENABLE_SFE}" >&2
     exit 1
     ;;
 esac
@@ -30,7 +38,7 @@ TMP_WORK="$(mktemp -d)"
 trap 'rm -rf "${TMP_WORK}"' EXIT
 
 echo "============================================"
-echo "  整合锁定版 TurboACC (Linux ${KERNEL_PATCHVER}) | SFE: ${ENABLE_SFE}"
+echo "  整合锁定版 TurboACC (Linux ${KERNEL_PATCHVER}) | SFE: 已禁用"
 echo "  LUCI_COMMIT:    ${TURBOACC_LUCI_COMMIT}"
 echo "  PACKAGE_COMMIT: ${TURBOACC_PACKAGE_COMMIT}"
 echo "============================================"
@@ -77,26 +85,30 @@ chmod +x "${ADD_SCRIPT}"
 cd "${OPENWRT_DIR}"
 rm -rf ./package/turboacc
 
-if [ "${ENABLE_SFE}" = "true" ]; then
-  bash "${ADD_SCRIPT}" --local-pkg "${TURBOACC_PKG_DIR}"
-else
-  bash "${ADD_SCRIPT}" --no-sfe --local-pkg "${TURBOACC_PKG_DIR}"
-fi
+bash "${ADD_SCRIPT}" --no-sfe --local-pkg "${TURBOACC_PKG_DIR}"
 
-# 修复 add_turboacc.sh 写入 "# CONFIG_... is not set" 导致 patch 953 宏不生效的问题
-CFG="./target/linux/generic/config-${KERNEL_PATCHVER}"
-sed -i 's/^# CONFIG_NF_CONNTRACK_CHAIN_EVENTS is not set/CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y/' "${CFG}"
-grep -q '^CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y$' "${CFG}" \
-  || echo 'CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y' >> "${CFG}"
+# add_turboacc.sh 会放入 952 补丁并向 generic config 追加 CHAIN_EVENTS 注释行；两者都删除/还原为官方原值
+rm -f "./target/linux/generic/hack-${KERNEL_PATCHVER}/952-"*
+git checkout -q "${IMMORTALWRT_COMMIT}" -- "target/linux/generic/config-${KERNEL_PATCHVER}"
+assert_pristine_generic_kernel "$(pwd)" "${IMMORTALWRT_COMMIT}" "${KERNEL_PATCHVER}"
+echo "✓ target/linux/generic 已与锁定 commit 完全一致（无 952/953/613）"
 
-if [ "${ENABLE_SFE}" = "true" ]; then
-  sed -i 's/^# CONFIG_SHORTCUT_FE is not set/CONFIG_SHORTCUT_FE=y/' "${CFG}"
-  grep -q '^CONFIG_SHORTCUT_FE=y$' "${CFG}" \
-    || echo 'CONFIG_SHORTCUT_FE=y' >> "${CFG}"
-fi
+# 保留官方 fullconenat-nft（与官方内核 ABI 配套），移除 TurboACC 自带的同名 kmod
+rm -rf ./package/turboacc/nft-fullcone
+FULLCONE_DIR="./package/network/utils/fullconenat-nft"
+test -f "${FULLCONE_DIR}/Makefile" || { echo "ERROR: 缺少官方 fullconenat-nft 包" >&2; exit 1; }
+install -m 0644 "${FULLCONE_PATCH}" "${FULLCONE_DIR}/patches/$(basename "${FULLCONE_PATCH}")"
+# r100 高于官方 r3，避免 apk upgrade 换回会抢占 ctnetlink 通知槽的官方版本
+python3 - "${FULLCONE_DIR}/Makefile" <<'PY'
+import sys
+from pathlib import Path
 
-# 清除 ImmortalWrt 自带 fullconenat 冲突包
-rm -rf ./package/network/utils/fullconenat-nft ./package/network/utils/fullconenat
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+if text.count("\nPKG_RELEASE:=3\n") != 1:
+    raise SystemExit(f"ERROR: {p} 的 PKG_RELEASE 不是预期的 3，上游版本已变化")
+p.write_text(text.replace("\nPKG_RELEASE:=3\n", "\nPKG_RELEASE:=100\n"), encoding="utf-8")
+PY
 
 # 将 LuCI 中文菜单与标题中的“Turbo ACC 网络加速”精简为“Turbo ACC”
 TURBOACC_PO="./package/turboacc/luci-app-turboacc/po/zh-cn/turboacc.po"
@@ -153,16 +165,13 @@ fi
 
 # 就位校验
 test -f ./package/turboacc/luci-app-turboacc/Makefile
-test -f ./package/turboacc/nft-fullcone/Makefile
 test -f ./package/network/config/firewall4/Makefile
 test -f ./package/network/utils/nftables/Makefile
 test -f ./package/libs/libnftnl/Makefile
-ls "./target/linux/generic/hack-${KERNEL_PATCHVER}/952-"* >/dev/null
-
-if [ "${ENABLE_SFE}" = "true" ]; then
-  test -d ./package/turboacc/shortcut-fe
-  ls "./target/linux/generic/hack-${KERNEL_PATCHVER}/953-"* >/dev/null
-  ls "./target/linux/generic/pending-${KERNEL_PATCHVER}/613-"* >/dev/null
-fi
+test ! -e ./package/turboacc/nft-fullcone
+test ! -e ./package/turboacc/shortcut-fe
+grep -qx 'PKG_RELEASE:=100' "${FULLCONE_DIR}/Makefile"
+cmp "${FULLCONE_PATCH}" "${FULLCONE_DIR}/patches/$(basename "${FULLCONE_PATCH}")"
+assert_pristine_generic_kernel "$(pwd)" "${IMMORTALWRT_COMMIT}" "${KERNEL_PATCHVER}"
 
 echo "✓ Linux ${KERNEL_PATCHVER} 锁定版 TurboACC 集成与校验完成"

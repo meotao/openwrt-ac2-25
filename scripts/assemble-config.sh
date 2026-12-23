@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: 依赖 configs/{platform,device,sfe}.config 与 openwrt-common/configs/{common-apps,private-openflow}.config；参数为 <openwrt_dir> [enable_sfe] [enable_openflow]
-# [OUTPUT]: 生成 SEED AC2 最终 <openwrt_dir>/.config，按 enable_openflow 叠加 OpenFlow 套件，执行 make defconfig 并做正向必选与反向禁包硬断言
+# [INPUT]: 依赖 scripts/verify-kernel-abi.sh、configs/{platform,device}.config 与 openwrt-common/configs/{common-apps,private-openflow}.config；参数为 <openwrt_dir> [enable_sfe=false] [enable_openflow]
+# [OUTPUT]: 生成 SEED AC2 最终 <openwrt_dir>/.config，按 enable_openflow 叠加 OpenFlow 套件，执行 make defconfig，做正向必选、内核 BTF 对齐项与反向禁包硬断言，并执行编译前 ABI 门禁 2；enable_sfe=true 直接报错
 # [POS]: openwrt-ac2-25 独立仓的配置合成与编译前门禁脚本
 # [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -15,6 +15,10 @@ COMMON_DIR="$(resolve_common_dir "${REPO_ROOT}")"
 OPENWRT_DIR="$(cd "${1:?Usage: assemble-config.sh <openwrt_dir> [true|false] [true|false]}" && pwd)"
 ENABLE_SFE="${2:-false}"
 ENABLE_OPENFLOW="${3:-${ENABLE_OPENFLOW:-false}}"
+if [ "${ENABLE_SFE}" != "false" ]; then
+  echo "ERROR: SFE 内核补丁会破坏官方 kmod ABI，已停用；enable_sfe 仅允许 false，当前值: ${ENABLE_SFE}" >&2
+  exit 1
+fi
 if [ "${ENABLE_OPENFLOW}" != "true" ] && [ "${ENABLE_OPENFLOW}" != "false" ]; then
   echo "ERROR: ENABLE_OPENFLOW 仅支持 true 或 false，当前值: ${ENABLE_OPENFLOW}" >&2
   exit 1
@@ -24,7 +28,6 @@ PLATFORM_CFG="${REPO_ROOT}/configs/platform.config"
 COMMON_CFG="${COMMON_DIR}/configs/common-apps.config"
 PRIVATE_OPENFLOW_CFG="${COMMON_DIR}/configs/private-openflow.config"
 DEVICE_CFG="${REPO_ROOT}/configs/device.config"
-SFE_CFG="${REPO_ROOT}/configs/sfe.config"
 
 for f in "${PLATFORM_CFG}" "${COMMON_CFG}" "${DEVICE_CFG}"; do
   test -f "${f}" || { echo "ERROR: 缺少配置文件 ${f}" >&2; exit 1; }
@@ -45,10 +48,6 @@ cd "${OPENWRT_DIR}"
   fi
   echo ""
   cat "${DEVICE_CFG}"
-  if [ "${ENABLE_SFE}" = "true" ]; then
-    echo ""
-    cat "${SFE_CFG}"
-  fi
 } > .config
 
 make defconfig
@@ -78,18 +77,28 @@ REQUIRED_SYMBOLS=(
   "CONFIG_PACKAGE_luci-app-turboacc"
   "CONFIG_PACKAGE_kmod-nft-fullcone"
   "CONFIG_PACKAGE_kmod-tcp-bbr"
+  # 与官方内核 .config 对齐所需；缺 DWARVES 时内核会静默关闭 BTF 并改变结构体布局
+  "CONFIG_DWARVES"
+  "CONFIG_KERNEL_DEBUG_INFO"
+  "CONFIG_KERNEL_ARM_PMU"
+  "CONFIG_KERNEL_ARM_PMUV3"
+  "CONFIG_KERNEL_BPF_EVENTS"
+  "CONFIG_KERNEL_BPF_STREAM_PARSER"
+  "CONFIG_KERNEL_DEBUG_INFO_BTF"
+  "CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES"
+  "CONFIG_KERNEL_FTRACE"
+  "CONFIG_KERNEL_KPROBES"
+  "CONFIG_KERNEL_KPROBE_EVENTS"
+  "CONFIG_KERNEL_MODULE_ALLOW_BTF_MISMATCH"
+  "CONFIG_KERNEL_NETKIT"
+  "CONFIG_KERNEL_PERF_EVENTS"
+  "CONFIG_KERNEL_XDP_SOCKETS"
 )
 if [ "${ENABLE_OPENFLOW}" = "true" ]; then
   REQUIRED_SYMBOLS+=(
     "CONFIG_PACKAGE_openflow"
     "CONFIG_PACKAGE_luci-app-openflow"
     "CONFIG_PACKAGE_tailscale"
-  )
-fi
-if [ "${ENABLE_SFE}" = "true" ]; then
-  REQUIRED_SYMBOLS+=(
-    "CONFIG_PACKAGE_kmod-shortcut-fe"
-    "CONFIG_PACKAGE_kmod-shortcut-fe-cm"
   )
 fi
 
@@ -125,6 +134,11 @@ FORBIDDEN_SYMBOLS=(
   "CONFIG_PACKAGE_kmod-switch-rtl8373"
   "CONFIG_PACKAGE_kmod-switch-rtl8373n"
   "CONFIG_PACKAGE_poemgr"
+  "CONFIG_PACKAGE_kmod-shortcut-fe"
+  "CONFIG_PACKAGE_kmod-shortcut-fe-cm"
+  "CONFIG_PACKAGE_kmod-fast-classifier"
+  "CONFIG_PACKAGE_mt7981-wo-firmware"
+  "CONFIG_KERNEL_DEBUG_INFO_REDUCED"
 )
 if [ "${ENABLE_OPENFLOW}" != "true" ]; then
   FORBIDDEN_SYMBOLS+=(
@@ -139,4 +153,7 @@ for sym in "${FORBIDDEN_SYMBOLS[@]}"; do
   fi
 done
 
-echo "✓ SEED AC2 配置合成与硬门禁校验通过 (openflow=${ENABLE_OPENFLOW}, sfe=${ENABLE_SFE})"
+echo "=== 编译前内核 ABI 门禁 ==="
+bash "${SCRIPT_DIR}/verify-kernel-abi.sh" "${OPENWRT_DIR}" prebuild
+
+echo "✓ SEED AC2 配置合成与硬门禁校验通过 (openflow=${ENABLE_OPENFLOW}, sfe=false)"

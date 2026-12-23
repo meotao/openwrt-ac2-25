@@ -1,0 +1,23 @@
+nft_fullcone: never claim the single conntrack notifier slot
+
+Without the out-of-tree CHAIN_EVENTS kernel patch (952) each netns has one
+nf_conntrack_event_cb slot, and it belongs to ctnetlink. The module used to
+take the slot whenever it looked free, so after a firewall reload ctnetlink
+lost its events and nlbwmon stopped counting. Treat the slot as always busy:
+fullcone falls back to its existing lazy mapping GC, NAT behaviour is
+unchanged, and the kernel ABI stays identical to the official build.
+
+--- a/src/nft_ext_fullcone.c
++++ b/src/nft_ext_fullcone.c
+@@ -162,9 +162,8 @@
+ #endif
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) && !defined(CONFIG_NF_CONNTRACK_CHAIN_EVENTS)
+-		if (!READ_ONCE(ctx->net->ct.nf_conntrack_event_cb)) {
+-			nf_conntrack_register_notifier(ctx->net, &ct_event_notifier);
+-		}
++		/* never touch the single ctnetlink-owned slot: lazy GC only */
++		register_ct_notifier_ret = -EBUSY;
+ #else
+ 		register_ct_notifier_ret = nf_conntrack_register_notifier(ctx->net, &ct_event_notifier);
+ #endif

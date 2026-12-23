@@ -21,14 +21,6 @@ on:
           - 'static_140_149'
           - 'default_safe'
           - 'disabled'
-      enable_sfe:
-        description: '启用 TurboACC Shortcut-FE (SFE，与 MTK 硬件卸载/OpenFlow 共存默认关闭)'
-        required: false
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
       publish_release:
         description: '编译成功后自动发布 GitHub Release'
         required: false
@@ -87,6 +79,15 @@ jobs:
           ssh-key: ${{ secrets.COMMON_DEPLOY_KEY }}
           persist-credentials: false
           path: common
+
+      - name: 确保 zstd 可用（解压内核 ABI 基线）
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            SUDO=""
+            [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+            ${SUDO} apt-get -qq update
+            ${SUDO} apt-get -qq install -y zstd
+          fi
 
       - name: 执行全量仓库与公共仓联动门禁（可信上下文）
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -187,9 +188,7 @@ jobs:
 
       - name: 整合 Linux 6.12 锁定版 TurboACC
         run: |
-          bash scripts/integrate-turboacc.sh \
-            "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}"
+          bash scripts/integrate-turboacc.sh "$WORKSPACE/openwrt"
 
       - name: 整合独立仓 AC2 硬件三件套与公共包/可选 OpenFlow (openflow=${{ inputs.enable_openflow }})
         env:
@@ -221,7 +220,7 @@ jobs:
       - name: 更新 feeds 并应用公共补丁
         run: bash scripts/patch-feeds.sh "$WORKSPACE/openwrt"
 
-      - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 上游板级定义与 Filogic Vermagic
+      - name: 注入默认态、UPnP 策略、TurboACC 加速态、AC2 上游板级定义与官方内核配置基线
         env:
           UPNP_POLICY: ${{ inputs.upnp_policy || 'static_140_149' }}
           UPNP_ALLOW_HOSTS: ${{ vars.UPNP_ALLOW_HOSTS }}
@@ -234,7 +233,7 @@ jobs:
         run: |
           bash scripts/assemble-config.sh \
             "$WORKSPACE/openwrt" \
-            "${{ github.event.inputs.enable_sfe || 'false' }}" \
+            false \
             "${{ inputs.enable_openflow }}"
 
       - name: SSH 调试 (可选)
@@ -277,6 +276,9 @@ jobs:
             find build_dir -type f -name '*.rej' -print -exec cat {} \;
             exit "$build_status"
           fi
+
+      - name: 内核 ABI 门禁
+        run: bash scripts/verify-kernel-abi.sh "$WORKSPACE/openwrt" postbuild
 
       - name: 收集并校验固件产物
         run: |
@@ -322,7 +324,7 @@ jobs:
             - **硬件管理三件套**: `meotao/beeconmini-ac2-packages@${{ steps.tag.outputs.beeconmini_ref }}`（全量替换 `bmgsw`：6.12 兼容 `kmod-bm-gsw` + 无云 `rtlgsw`/`bxplug` + 原生 LuCI 视图含网络诊断 + DTS 锁定 `i2c0 -> /i2c_rtl8238b`）
             - **主题**: MaoFan `${{ steps.tag.outputs.maofan_tag }}`（含 SEED AC2 9 口物理网口实时面板、增强 u32 回绕清洗、4s–12s 轮询与全链路屏蔽在线更新）
             - **代理**: OpenFlow=`${{ steps.tag.outputs.enable_openflow }}`（`${{ steps.tag.outputs.openflow_ref }}`，内置原版 Mihomo + Tailscale + 三份自有防护规则）+ OpenClash 备选（默认禁用零开销共存）
-            - **加速与调优**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR，SFE=${{ github.event.inputs.enable_sfe || 'false' }}）+ `openwrt-common` 4MB UDP/QUIC 缓冲与 `router-conntrack` 下限保底 `16384/65536`
+            - **加速与调优**: Turbo ACC（Linux 6.12 锁版，纯软件流表卸载 1000M 满速 + 精确流量计量 + Fullcone NAT + BBR）+ `openwrt-common` 4MB UDP/QUIC 缓冲与 `router-conntrack` 下限保底 `16384/65536`
             - **默认 IP**: `${{ steps.tag.outputs.default_lan_ip }}` | 用户名: `root` | 密码: 无
             - **构建记录**: [Run #${{ github.run_number }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: firmware/seed-ac2/*

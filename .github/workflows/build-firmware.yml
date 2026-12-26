@@ -304,7 +304,15 @@ jobs:
           echo "common_ref=${COMMON_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "beeconmini_ref=${BEECONMINI_PKGS_REF:0:12}" >> "$GITHUB_OUTPUT"
           echo "maofan_tag=${MAOFAN_TAG}" >> "$GITHUB_OUTPUT"
-          echo "openflow_ref=${OPENFLOW_REF:0:12}" >> "$GITHUB_OUTPUT"
+          OPENFLOW_RESOLVED="${OPENFLOW_REF:0:12}"
+          if [ "${OF_FLAG}" = "true" ] && [ -L "$WORKSPACE/openwrt/package/openflow-suite" ]; then
+            OPENFLOW_ROOT="$(dirname "$(realpath "$WORKSPACE/openwrt/package/openflow-suite")")"
+            RESOLVED_SHA="$(git -C "${OPENFLOW_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || true)"
+            if [ -n "${RESOLVED_SHA}" ]; then
+              OPENFLOW_RESOLVED="${OPENFLOW_REF}@${RESOLVED_SHA}"
+            fi
+          fi
+          echo "openflow_ref=${OPENFLOW_RESOLVED}" >> "$GITHUB_OUTPUT"
           echo "default_lan_ip=${DEFAULT_LAN_IP}" >> "$GITHUB_OUTPUT"
 
       - name: 发布 GitHub Release
